@@ -1,0 +1,474 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 회사 정보
+model Company {
+  id            String    @id @default(cuid())
+  name          String
+  description   String?   @db.Text
+  industry      String?   // 산업분야
+  employeeCount String?   // 직원수 범위
+  website       String?
+  logoUrl       String?
+
+  // 본사 위치 정보
+  headquarters  String?
+  address       String
+  latitude      Float
+  longitude     Float
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  jobPostings   JobPosting[]
+  locations     CompanyLocation[]
+  bookmarks     Bookmark[]
+
+  @@index([name])
+  @@index([latitude, longitude])
+}
+
+// 회사 지점/사무실 위치
+model CompanyLocation {
+  id          String    @id @default(cuid())
+  companyId   String
+  name        String    // 지점명 (예: "강남점", "판교 오피스")
+  address     String
+  latitude    Float
+  longitude   Float
+  type        LocationType @default(OFFICE)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  jobPostings JobPosting[]
+
+  @@index([companyId])
+  @@index([latitude, longitude])
+}
+
+// 채용 공고
+model JobPosting {
+  id                String    @id @default(cuid())
+  companyId         String
+  locationId        String?   // 특정 지점의 채용인 경우
+
+  title             String
+  description       String    @db.Text
+  requirements      String?   @db.Text // 자격요건
+  preferredSkills   String?   @db.Text // 우대사항
+  benefits          String?   @db.Text // 복지/혜택
+
+  // 채용 정보
+  jobType          JobType    @default(FULL_TIME)
+  experienceLevel  ExperienceLevel
+  minExperience    Int?       // 최소 경력 (년)
+  maxExperience    Int?       // 최대 경력 (년)
+  education        String?    // 학력
+
+  // 급여 정보
+  salaryMin        Int?       // 최소 급여 (만원)
+  salaryMax        Int?       // 최대 급여 (만원)
+  salaryType       SalaryType @default(ANNUAL)
+  salaryNegotiable Boolean    @default(false)
+
+  // 카테고리/태그
+  category         String     // 직무 카테고리 (예: "백엔드", "프론트엔드", "디자인")
+  subCategory      String?    // 세부 카테고리
+  tags             String[]   // 기술 스택, 키워드 등
+
+  // 원본 정보
+  sourceUrl        String     // 원본 채용공고 URL
+  sourceSite       SourceSite // 출처 사이트
+  sourceId         String?    // 원본 사이트의 공고 ID
+
+  // 상태 및 날짜
+  status           PostingStatus @default(ACTIVE)
+  postedAt         DateTime   @default(now())
+  deadlineAt       DateTime?
+  viewCount        Int        @default(0)
+
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  // Relations
+  company          Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  location         CompanyLocation? @relation(fields: [locationId], references: [id])
+  applications     Application[]
+  bookmarks        Bookmark[]
+
+  @@unique([sourceSite, sourceId])
+  @@index([companyId])
+  @@index([locationId])
+  @@index([category])
+  @@index([experienceLevel])
+  @@index([status])
+  @@index([postedAt])
+  @@index([deadlineAt])
+}
+
+// 사용자
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  name            String?
+  password        String?   // OAuth 사용시 null 가능
+  profileImage    String?
+
+  // 프로필 정보
+  phone           String?
+  resume          String?   @db.Text
+  portfolioUrl    String?
+
+  // 선호 설정
+  preferredJobTypes     JobType[]
+  preferredCategories   String[]
+  preferredLocations    String[]  // 선호 지역
+
+  // 알림 설정
+  emailNotification     Boolean   @default(true)
+  pushNotification      Boolean   @default(false)
+
+  // 인증 및 권한
+  emailVerified   Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  role            UserRole  @default(USER)
+  isActive        Boolean   @default(true)
+  lastLoginAt     DateTime?
+  loginAttempts   Int       @default(0)
+  lockedUntil     DateTime?
+
+  // OAuth
+  provider        AuthProvider?
+  providerId      String?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  applications    Application[]
+  bookmarks       Bookmark[]
+  searchHistories SearchHistory[]
+  notifications   Notification[]
+  sessions        Session[]
+  refreshTokens   RefreshToken[]
+  permissions     UserPermission[]
+
+  @@unique([provider, providerId])
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+}
+
+// 지원 내역
+model Application {
+  id            String    @id @default(cuid())
+  userId        String
+  jobPostingId  String
+
+  status        ApplicationStatus @default(SUBMITTED)
+  appliedAt     DateTime  @default(now())
+  note          String?   @db.Text
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobPosting    JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobPostingId])
+  @@index([userId])
+  @@index([jobPostingId])
+}
+
+// 북마크
+model Bookmark {
+  id            String    @id @default(cuid())
+  userId        String
+  jobPostingId  String?
+  companyId     String?
+
+  type          BookmarkType
+  note          String?   @db.Text
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobPosting    JobPosting? @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  company       Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobPostingId])
+  @@unique([userId, companyId])
+  @@index([userId])
+  @@index([type])
+}
+
+// 검색 기록
+model SearchHistory {
+  id            String    @id @default(cuid())
+  userId        String
+
+  query         String?
+  filters       Json?     // 저장된 필터 조건
+  resultCount   Int?
+
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// 알림
+model Notification {
+  id            String    @id @default(cuid())
+  userId        String
+
+  type          NotificationType
+  title         String
+  message       String    @db.Text
+  data          Json?     // 추가 데이터 (예: jobPostingId, companyId 등)
+
+  isRead        Boolean   @default(false)
+  readAt        DateTime?
+
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+// 크롤링 로그
+model CrawlLog {
+  id            String    @id @default(cuid())
+
+  sourceSite    SourceSite
+  status        CrawlStatus
+
+  startedAt     DateTime
+  completedAt   DateTime?
+
+  totalFound    Int?      // 발견된 총 공고 수
+  newCreated    Int?      // 새로 생성된 공고 수
+  updated       Int?      // 업데이트된 공고 수
+  failed        Int?      // 실패한 공고 수
+
+  errorMessage  String?   @db.Text
+  metadata      Json?     // 추가 메타데이터
+
+  @@index([sourceSite])
+  @@index([status])
+  @@index([startedAt])
+}
+
+// 세션 관리
+model Session {
+  id            String    @id @default(cuid())
+  userId        String
+  token         String    @unique
+  userAgent     String?
+  ipAddress     String?
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+// 리프레시 토큰
+model RefreshToken {
+  id            String    @id @default(cuid())
+  userId        String
+  token         String    @unique
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+// 권한 관리
+model Permission {
+  id            String    @id @default(cuid())
+  name          String    @unique // 예: "manage_users", "view_admin", "edit_posts"
+  description   String?
+  resource      String    // 리소스 타입 (예: "user", "post", "company")
+  action        String    // 액션 타입 (예: "create", "read", "update", "delete")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  userPermissions UserPermission[]
+  rolePermissions RolePermission[]
+
+  @@unique([resource, action])
+  @@index([resource])
+  @@index([action])
+}
+
+// 사용자-권한 연결 테이블
+model UserPermission {
+  id            String    @id @default(cuid())
+  userId        String
+  permissionId  String
+  grantedAt     DateTime  @default(now())
+  grantedBy     String?   // 권한을 부여한 사용자 ID
+  expiresAt     DateTime? // 권한 만료일 (null이면 영구)
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permissionId])
+  @@index([userId])
+  @@index([permissionId])
+  @@index([expiresAt])
+}
+
+// 역할 정의
+model Role {
+  id            String    @id @default(cuid())
+  name          String    @unique // 예: "admin", "moderator", "employer"
+  description   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  permissions   RolePermission[]
+}
+
+// 역할-권한 연결 테이블
+model RolePermission {
+  id            String    @id @default(cuid())
+  roleId        String
+  permissionId  String
+
+  // Relations
+  role          Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+}
+
+// Enums
+enum LocationType {
+  HEADQUARTERS  // 본사
+  OFFICE        // 사무실
+  BRANCH        // 지점
+  FACTORY       // 공장
+  RND_CENTER    // 연구소
+  OTHER         // 기타
+}
+
+enum JobType {
+  FULL_TIME     // 정규직
+  PART_TIME     // 계약직
+  CONTRACT      // 파견직
+  FREELANCE     // 프리랜서
+  INTERNSHIP    // 인턴
+  TEMPORARY     // 임시직
+}
+
+enum ExperienceLevel {
+  ENTRY         // 신입
+  JUNIOR        // 주니어 (1-3년)
+  MIDLEVEL      // 미드레벨 (4-8년)
+  SENIOR        // 시니어 (9년 이상)
+  EXECUTIVE     // 임원급
+  ANY           // 경력무관
+}
+
+enum SalaryType {
+  ANNUAL        // 연봉
+  MONTHLY       // 월급
+  HOURLY        // 시급
+  PROJECT       // 프로젝트
+}
+
+enum SourceSite {
+  SARAMIN       // 사람인
+  JOBKOREA      // 잡코리아
+  WANTED        // 원티드
+  INCRUIT       // 인크루트
+  JUMPIT        // 점핏
+  ROCKETPUNCH   // 로켓펀치
+  PROGRAMMERS   // 프로그래머스
+  OTHER         // 기타
+}
+
+enum PostingStatus {
+  DRAFT         // 초안
+  ACTIVE        // 활성
+  EXPIRED       // 마감
+  CANCELLED     // 취소
+}
+
+enum ApplicationStatus {
+  SUBMITTED     // 제출됨
+  REVIEWED      // 검토됨
+  INTERVIEW     // 면접 중
+  ACCEPTED      // 합격
+  REJECTED      // 불합격
+  WITHDRAWN     // 철회
+}
+
+enum BookmarkType {
+  JOB           // 채용공고
+  COMPANY       // 회사
+}
+
+enum NotificationType {
+  NEW_JOB       // 새 채용공고
+  DEADLINE      // 마감 임박
+  APPLICATION   // 지원 상태 변경
+  COMPANY       // 관심 회사 소식
+  SYSTEM        // 시스템 알림
+}
+
+enum CrawlStatus {
+  RUNNING       // 실행 중
+  COMPLETED     // 완료
+  FAILED        // 실패
+  PARTIAL       // 부분 완료
+}
+
+enum AuthProvider {
+  GOOGLE
+  KAKAO
+  NAVER
+  GITHUB
+}
+
+enum UserRole {
+  USER          // 일반 사용자
+  EMPLOYER      // 채용 담당자
+  MODERATOR     // 관리자
+  ADMIN         // 최고 관리자
+}
